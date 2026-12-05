@@ -272,7 +272,6 @@ public final class LowtideScreen extends Screen {
     @Override
     public void removed() {
         left = true;
-        Background.release();
     }
 
     @Override
