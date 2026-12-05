@@ -23,6 +23,11 @@ public final class Background {
     private static DynamicTexture texture;
     private static boolean started;
     public static String status = "";
+    /** Menu color taken from the current background, 0xRRGGBB. */
+    public static int accent = Palette.NEUTRAL;
+
+    private static long sampledAt, shownAt, drawnAt;
+    private static float panX, panY;
 
     public static List<Path> files() {
         try (Stream<Path> s = Files.list(LowtideClient.folder)) {
@@ -101,7 +106,7 @@ public final class Background {
         texture = null;
     }
 
-    public static void draw(GuiGraphicsExtractor g, int screenW, int screenH) {
+    public static void draw(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, int mouseY) {
         g.fill(0, 0, screenW, screenH, 0xFF10202C);
         if (loading != null && loading.isDone()) {
             try {
@@ -125,13 +130,33 @@ public final class Background {
                 for (int x = 0; x < w; x++) pixels.setPixel(x, y, frame[y * w + x]);
             }
             texture.upload();
+            long time = System.nanoTime();
+            if (fresh) shownAt = time;
+            if (fresh || time - sampledAt > 500_000_000L) {
+                accent = Palette.accent(frame);
+                sampledAt = time;
+            }
             if (fresh) Minecraft.getInstance().getTextureManager().register(ID, texture);
         }
         if (texture == null) return;
 
-        // Scale to cover the whole screen, cropping the overflow.
-        double scale = Math.max((double) screenW / media.width, (double) screenH / media.height);
+        long now = System.nanoTime();
+        float ease = Math.min(1f, Math.min(0.1f, (now - drawnAt) / 1_000_000_000f) * 5f);
+        drawnAt = now;
+        // The picture drifts gently against the mouse.
+        panX += (0.5f - (float) mouseX / screenW - panX) * ease;
+        panY += (0.5f - (float) mouseY / screenH - panY) * ease;
+
+        // Scale to cover the whole screen with a little spare room for the drift.
+        double scale = 1.04 * Math.max((double) screenW / media.width, (double) screenH / media.height);
         int dw = (int) Math.ceil(media.width * scale), dh = (int) Math.ceil(media.height * scale);
-        g.blit(RenderPipelines.GUI_TEXTURED, ID, (screenW - dw) / 2, (screenH - dh) / 2, 0, 0, dw, dh, dw, dh);
+        g.pose().pushMatrix();
+        g.pose().translate((screenW - dw) / 2f + panX * screenW * 0.03f, (screenH - dh) / 2f + panY * screenH * 0.03f);
+        g.blit(RenderPipelines.GUI_TEXTURED, ID, 0, 0, 0, 0, dw, dh, dw, dh);
+        g.pose().popMatrix();
+
+        // Fade in each newly loaded background.
+        float fade = 1f - (now - shownAt) / 700_000_000f;
+        if (fade > 0.02f) g.fill(0, 0, screenW, screenH, (int) (Math.min(1f, fade) * 255) << 24 | 0x10202C);
     }
 }

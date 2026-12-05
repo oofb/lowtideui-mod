@@ -161,7 +161,7 @@ public abstract class Media implements AutoCloseable {
             try {
                 process = new ProcessBuilder(ffmpeg, "-loglevel", "quiet", "-nostdin",
                         "-stream_loop", "-1", "-re", "-i", file.toAbsolutePath().toString(), "-an",
-                        "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30",
+                        "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps='min(60,source_fps)'",
                         "-f", "rawvideo", "-pix_fmt", "rgba", "-")
                         .redirectError(ProcessBuilder.Redirect.DISCARD).start();
             } catch (IOException e) {
