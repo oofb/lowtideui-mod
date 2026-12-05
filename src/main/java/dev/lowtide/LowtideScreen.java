@@ -33,7 +33,7 @@ public final class LowtideScreen extends Screen {
         entries.add(new Entry("PLAY", y, 28, 2f, () -> minecraft.gui.setScreen(new SelectWorldScreen(this))));
         y += 34;
         y = add("Multiplayer", y, () -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this)));
-        y = add("Options", y, () -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options, )));
+        y = add("Options", y, () -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options)));
         y = add("Next background", y, Background::cycle);
         y = add("Copy media folder path", y,
                 () -> minecraft.keyboardHandler.setClipboard(LowtideClient.folder.toAbsolutePath().toString()));
