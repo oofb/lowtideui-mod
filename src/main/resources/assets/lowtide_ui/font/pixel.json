@@ -1,0 +1,5 @@
+{
+  "providers": [
+    { "type": "ttf", "file": "lowtide_ui:pixel.ttf", "shift": [0, 0], "size": 10.0, "oversample": 1.0 }
+  ]
+}
