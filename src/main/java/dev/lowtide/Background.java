@@ -18,6 +18,25 @@ import java.util.stream.Stream;
 public final class Background {
     private static final Identifier ID = Identifier.fromNamespaceAndPath("lowtide_ui", "background");
 
+    private static final Identifier BLUR_ID = Identifier.fromNamespaceAndPath("lowtide_ui", "background_blur");
+    private static final int BW = 320, BH = 180;
+    private static DynamicTexture blurTex;
+    private static long blurAt;
+    /** Where the full-size picture was drawn last frame, in screen pixels. */
+    private static int picX, picY, picW = 1, picH = 1;
+
+    private static long zoomAt;
+
+    /** Restarts the slow zoom-out used when a menu opens. */
+    public static void replayZoom() {
+        zoomAt = System.nanoTime();
+    }
+
+    private static double zoom() {
+        double t = Math.min(1.0, (System.nanoTime() - zoomAt) / 1.4e9);
+        return (1 - t) * (1 - t) * (1 - t);
+    }
+
     private static CompletableFuture<Media> loading;
     private static Media media;
     private static DynamicTexture texture;
@@ -104,6 +123,8 @@ public final class Background {
         media = null;
         if (texture != null) Minecraft.getInstance().getTextureManager().release(ID);
         texture = null;
+        if (blurTex != null) Minecraft.getInstance().getTextureManager().release(BLUR_ID);
+        blurTex = null;
     }
 
     public static void draw(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, int mouseY) {
@@ -130,6 +151,19 @@ public final class Background {
                 for (int x = 0; x < w; x++) pixels.setPixel(x, y, frame[y * w + x]);
             }
             texture.upload();
+            long bt = System.nanoTime();
+            if (blurTex == null || bt - blurAt > 66_000_000L) {
+                blurAt = bt;
+                boolean first = blurTex == null;
+                if (first) blurTex = new DynamicTexture(() -> "lowtide blur", new NativeImage(BW, BH, false));
+                int[] small = blurred(frame, w, h);
+                NativeImage bp = blurTex.getPixels();
+                for (int y = 0; y < BH; y++) {
+                    for (int x = 0; x < BW; x++) bp.setPixel(x, y, small[y * BW + x]);
+                }
+                blurTex.upload();
+                if (first) Minecraft.getInstance().getTextureManager().register(BLUR_ID, blurTex);
+            }
             long time = System.nanoTime();
             if (fresh) shownAt = time;
             if (fresh || time - sampledAt > 500_000_000L) {
@@ -148,8 +182,12 @@ public final class Background {
         panY += (0.5f - (float) mouseY / screenH - panY) * ease;
 
         // Scale to cover the whole screen with a little spare room for the drift.
-        double scale = 1.04 * Math.max((double) screenW / media.width, (double) screenH / media.height);
+        double scale = (1.04 + 0.10 * zoom()) * Math.max((double) screenW / media.width, (double) screenH / media.height);
         int dw = (int) Math.ceil(media.width * scale), dh = (int) Math.ceil(media.height * scale);
+        picX = Math.round((screenW - dw) / 2f + panX * screenW * 0.03f);
+        picY = Math.round((screenH - dh) / 2f + panY * screenH * 0.03f);
+        picW = dw;
+        picH = dh;
         g.pose().pushMatrix();
         g.pose().translate((screenW - dw) / 2f + panX * screenW * 0.03f, (screenH - dh) / 2f + panY * screenH * 0.03f);
         g.blit(RenderPipelines.GUI_TEXTURED, ID, 0, 0, 0, 0, dw, dh, dw, dh);
@@ -158,5 +196,64 @@ public final class Background {
         // Fade in each newly loaded background.
         float fade = 1f - (now - shownAt) / 700_000_000f;
         if (fade > 0.02f) g.fill(0, 0, screenW, screenH, (int) (Math.min(1f, fade) * 255) << 24 | 0x10202C);
+    }
+
+    /** Downsamples a frame to BW x BH and blurs it heavily. */
+    private static int[] blurred(int[] src, int w, int h) {
+        int[] px = new int[BW * BH];
+        for (int y = 0; y < BH; y++) {
+            for (int x = 0; x < BW; x++) {
+                int sx = x * w / BW, sy = y * h / BH, sx2 = Math.min(w - 1, sx + w / BW / 2), sy2 = Math.min(h - 1, sy + h / BH / 2);
+                int a = src[sy * w + sx], b = src[sy * w + sx2], c = src[sy2 * w + sx], d = src[sy2 * w + sx2];
+                int out = 0xFF000000;
+                for (int sh = 0; sh <= 16; sh += 8) {
+                    out |= ((a >> sh & 255) + (b >> sh & 255) + (c >> sh & 255) + (d >> sh & 255)) / 4 << sh;
+                }
+                px[y * BW + x] = out;
+            }
+        }
+        for (int pass = 0; pass < 3; pass++) {
+            px = box(px, true, 5);
+            px = box(px, false, 5);
+        }
+        return px;
+    }
+
+    private static int[] box(int[] in, boolean horizontal, int r) {
+        int[] out = new int[in.length];
+        int len = horizontal ? BW : BH, lines = horizontal ? BH : BW;
+        for (int line = 0; line < lines; line++) {
+            for (int i = 0; i < len; i++) {
+                int rs = 0, gs = 0, bs = 0, n = 0;
+                for (int k = Math.max(0, i - r); k <= Math.min(len - 1, i + r); k++) {
+                    int p = horizontal ? in[line * BW + k] : in[k * BW + line];
+                    rs += p >> 16 & 255;
+                    gs += p >> 8 & 255;
+                    bs += p & 255;
+                    n++;
+                }
+                int v = 0xFF000000 | rs / n << 16 | gs / n << 8 | bs / n;
+                if (horizontal) out[line * BW + i] = v;
+                else out[i * BW + line] = v;
+            }
+        }
+        return out;
+    }
+
+    private static int cornerInset(int i, int h, int r) {
+        int d = Math.min(i, h - 1 - i);
+        if (d >= r) return 0;
+        double dy = r - d - 0.5;
+        return (int) Math.ceil(r - Math.sqrt(r * r - dy * dy));
+    }
+
+    /** Draws the blurred background inside a rounded rectangle. offsetX is any sideways slide applied to the panel. */
+    public static void drawBlur(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int offsetX) {
+        if (blurTex == null || w <= 0 || h <= 0) return;
+        for (int i = 0; i < h; i++) {
+            int in = cornerInset(i, h, r);
+            g.blit(RenderPipelines.GUI_TEXTURED, BLUR_ID, x + in, y + i,
+                    x + offsetX + in - picX, y + i - picY, w - 2 * in, 1, picW, picH);
+        }
     }
 }
