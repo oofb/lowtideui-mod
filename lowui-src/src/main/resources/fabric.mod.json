@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "lowtide_ui",
+  "version": "${version}",
+  "name": "Low UI",
+  "description": "A custom title screen with your own pictures, GIFs and videos.",
+  "environment": "client",
+  "mixins": ["lowtide_ui.mixins.json"],
+  "entrypoints": { "client": ["dev.lowtide.LowtideClient"] },
+  "depends": { "fabricloader": ">=0.19.5", "minecraft": "~26.3", "java": ">=25", "fabric-api": "*" }
+}
