@@ -154,15 +154,15 @@ public final class Background {
             long bt = System.nanoTime();
             if (blurTex == null || bt - blurAt > 66_000_000L) {
                 blurAt = bt;
-                boolean first = blurTex == null;
-                if (first) blurTex = new DynamicTexture(() -> "lowtide blur", new NativeImage(BW, BH, false));
+                boolean firstBlur = blurTex == null;
+                if (firstBlur) blurTex = new DynamicTexture(() -> "lowtide blur", new NativeImage(BW, BH, false));
                 int[] small = blurred(frame, w, h);
                 NativeImage bp = blurTex.getPixels();
                 for (int y = 0; y < BH; y++) {
                     for (int x = 0; x < BW; x++) bp.setPixel(x, y, small[y * BW + x]);
                 }
                 blurTex.upload();
-                if (first) Minecraft.getInstance().getTextureManager().register(BLUR_ID, blurTex);
+                if (firstBlur) Minecraft.getInstance().getTextureManager().register(BLUR_ID, blurTex);
             }
             long time = System.nanoTime();
             if (fresh) shownAt = time;
@@ -182,7 +182,7 @@ public final class Background {
         panY += (0.5f - (float) mouseY / screenH - panY) * ease;
 
         // Scale to cover the whole screen with a little spare room for the drift.
-        double scale = (1.04 + 0.10 * zoom()) * Math.max((double) screenW / media.width, (double) screenH / media.height);
+        double scale = 1.04 * Math.max((double) screenW / media.width, (double) screenH / media.height);
         int dw = (int) Math.ceil(media.width * scale), dh = (int) Math.ceil(media.height * scale);
         picX = Math.round((screenW - dw) / 2f + panX * screenW * 0.03f);
         picY = Math.round((screenH - dh) / 2f + panY * screenH * 0.03f);

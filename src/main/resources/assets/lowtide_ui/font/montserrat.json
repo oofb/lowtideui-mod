@@ -1,0 +1,5 @@
+{
+  "providers": [
+    { "type": "ttf", "file": "lowtide_ui:montserrat.ttf", "shift": [0, 1], "size": 9.0, "oversample": 8.0 }
+  ]
+}
