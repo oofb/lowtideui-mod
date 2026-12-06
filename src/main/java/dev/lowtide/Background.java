@@ -141,37 +141,32 @@ public final class Background {
         if (media == null) return;
         if (media.error != null) status = media.error;
 
-        int[] frame = media.poll();
-        if (frame != null) {
-            int w = media.width, h = media.height;
-            boolean fresh = texture == null;
-            if (fresh) texture = new DynamicTexture(() -> "lowtide background", new NativeImage(w, h, false));
-            NativeImage pixels = texture.getPixels();
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) pixels.setPixel(x, y, frame[y * w + x]);
-            }
+        int fw = media.width, fh = media.height;
+        boolean updated = media.withRawFrame(raw -> {
+            boolean first = ensureTexture(fw, fh);
+            uploadRaw(raw, fw, fh);
             texture.upload();
-            long bt = System.nanoTime();
-            if (blurTex == null || bt - blurAt > 66_000_000L) {
-                blurAt = bt;
-                boolean firstBlur = blurTex == null;
-                if (firstBlur) blurTex = new DynamicTexture(() -> "lowtide blur", new NativeImage(BW, BH, false));
-                int[] small = blurred(frame, w, h);
-                NativeImage bp = blurTex.getPixels();
-                for (int y = 0; y < BH; y++) {
-                    for (int x = 0; x < BW; x++) bp.setPixel(x, y, small[y * BW + x]);
+            afterUpload(first);
+        });
+        int[] frame = null;
+        if (!updated) {
+            frame = media.poll();
+            if (frame != null) {
+                boolean first = ensureTexture(fw, fh);
+                NativeImage pixels = texture.getPixels();
+                for (int y = 0; y < fh; y++) {
+                    for (int x = 0; x < fw; x++) pixels.setPixel(x, y, frame[y * fw + x]);
                 }
-                blurTex.upload();
-                if (firstBlur) Minecraft.getInstance().getTextureManager().register(BLUR_ID, blurTex);
+                texture.upload();
+                afterUpload(first);
+                long time = System.nanoTime();
+                if (first || time - sampledAt > 500_000_000L) {
+                    accent = Palette.accent(frame);
+                    sampledAt = time;
+                }
             }
-            long time = System.nanoTime();
-            if (fresh) shownAt = time;
-            if (fresh || time - sampledAt > 500_000_000L) {
-                accent = Palette.accent(frame);
-                sampledAt = time;
-            }
-            if (fresh) Minecraft.getInstance().getTextureManager().register(ID, texture);
         }
+        if (media.accentHint != -1) accent = media.accentHint;
         if (texture == null) return;
 
         long now = System.nanoTime();
@@ -196,6 +191,57 @@ public final class Background {
         // Fade in each newly loaded background.
         float fade = 1f - (now - shownAt) / 700_000_000f;
         if (fade > 0.02f) g.fill(0, 0, screenW, screenH, (int) (Math.min(1f, fade) * 255) << 24 | 0x10202C);
+    }
+
+    private static boolean ensureTexture(int w, int h) {
+        if (texture != null) return false;
+        texture = new DynamicTexture(() -> "lowtide background", new NativeImage(w, h, false));
+        return true;
+    }
+
+    private static void afterUpload(boolean first) {
+        if (!first) return;
+        shownAt = System.nanoTime();
+        Minecraft.getInstance().getTextureManager().register(ID, texture);
+    }
+
+    private static java.lang.reflect.Method pointerMethod;
+    private static boolean pointerTried;
+
+    /** Copies RGBA bytes straight into the texture's memory when possible; falls back to pixel by pixel. */
+    private static void uploadRaw(byte[] raw, int w, int h) {
+        NativeImage pixels = texture.getPixels();
+        try {
+            if (!pointerTried) {
+                pointerTried = true;
+                for (String name : new String[] {"getPointer", "pointer"}) {
+                    try {
+                        pointerMethod = NativeImage.class.getMethod(name);
+                        break;
+                    } catch (NoSuchMethodException ignored) {
+                        // try the next name
+                    }
+                }
+            }
+            if (pointerMethod != null) {
+                long ptr = (Long) pointerMethod.invoke(pixels);
+                if (ptr != 0L) {
+                    org.lwjgl.system.MemoryUtil.memByteBuffer(ptr, w * h * 4).put(raw, 0, w * h * 4);
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            pointerMethod = null;
+        }
+        for (int i = 0, p = 0; i < w * h; i++, p += 4) {
+            pixels.setPixel(i % w, i / w, 0xFF000000 | (raw[p] & 255) << 16 | (raw[p + 1] & 255) << 8 | (raw[p + 2] & 255));
+        }
+    }
+
+    /** Reloads the chosen file, e.g. after the video quality changed. */
+    public static void restart() {
+        release();
+        reload();
     }
 
     /** Downsamples a frame to BW x BH and blurs it heavily. */

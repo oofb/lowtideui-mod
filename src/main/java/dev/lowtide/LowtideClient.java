@@ -21,6 +21,7 @@ public final class LowtideClient implements ClientModInitializer {
         } catch (IOException e) {
             throw new IllegalStateException("Could not create " + folder, e);
         }
+        Settings.load(folder.resolve("settings.properties"));
         // Free the video once a world is loaded.
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level != null) Background.release();

@@ -22,15 +22,10 @@ public abstract class ScreenMixin {
         if (Minecraft.getInstance().level != null || (Object) this instanceof LowtideScreen) return;
         Background.draw(g, width, height, mouseX, mouseY);
         // Dim with a tint of the background's color so text stays readable.
-        int accent = Background.accent;
+        int accent = dev.lowtide.Settings.accent(Background.accent);
         int tint = (accent >> 16 & 255) / 10 << 16 | (accent >> 8 & 255) / 10 << 8 | (accent & 255) / 10;
-        g.fill(0, 0, width, height, 0x55000000 | tint);
+        g.fill(0, 0, width, height, 0x99000000 | tint);
         g.fill(0, 0, width, 2, 0xFF000000 | accent);
-        // Frosted liquid-glass panel over the middle of the screen.
-        int px = 8, py = 34, pw = width - 16, ph = Math.max(40, height - 34 - 66);
-        Background.drawBlur(g, px, py, pw, ph, 10, 0);
-        Background.glass(g, px, py, pw, ph, 10, 0.12f, 0xEAF2FF, 0.0f, -1f);
-        Background.glass(g, px, py, pw, ph, 10, 0.20f, 0x0A1018, 0.30f, -1f);
         ci.cancel();
     }
 }

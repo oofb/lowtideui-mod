@@ -16,14 +16,20 @@ import javax.imageio.stream.ImageInputStream;
 
 /** Decodes a background file into ARGB frames. No Minecraft code in here. */
 public abstract class Media implements AutoCloseable {
-    public static final int MAX_W = 1280, MAX_H = 720;
     private static final int MAX_GIF_FRAMES = 300;
 
     public volatile int width, height;
     public volatile String error;
+    /** Menu color worked out from a video, or -1 if not known yet. */
+    public volatile int accentHint = -1;
 
     /** Newest frame if it changed since the last call, otherwise null. */
     public abstract int[] poll();
+
+    /** Gives raw RGBA bytes of a new frame to the caller, if there is one. Only videos do this. */
+    public boolean withRawFrame(java.util.function.Consumer<byte[]> use) {
+        return false;
+    }
 
     @Override
     public void close() {}
@@ -43,7 +49,7 @@ public abstract class Media implements AutoCloseable {
     }
 
     private static BufferedImage fit(BufferedImage src) {
-        double s = Math.min(1.0, Math.min((double) MAX_W / src.getWidth(), (double) MAX_H / src.getHeight()));
+        double s = Math.min(1.0, Math.min((double) Settings.maxW() / src.getWidth(), (double) Settings.maxH() / src.getHeight()));
         int w = Math.max(1, (int) (src.getWidth() * s)), h = Math.max(1, (int) (src.getHeight() * s));
         BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = out.createGraphics();
@@ -75,7 +81,7 @@ public abstract class Media implements AutoCloseable {
                 int w = num(screen, "logicalScreenWidth"), h = num(screen, "logicalScreenHeight");
                 int count = Math.min(r.getNumImages(true), MAX_GIF_FRAMES);
                 // Keep all frames under about 120 MB so the game never runs short of memory.
-                double sc = Math.min(1.0, Math.min((double) MAX_W / Math.max(1, w), (double) MAX_H / Math.max(1, h)));
+                double sc = Math.min(1.0, Math.min((double) Settings.maxW() / Math.max(1, w), (double) Settings.maxH() / Math.max(1, h)));
                 long perFrame = Math.max(1L, (long) (w * sc) * (long) (h * sc));
                 count = (int) Math.max(1, Math.min(count, 30_000_000L / perFrame));
                 if (w <= 0 || h <= 0) { w = r.getWidth(0); h = r.getHeight(0); }
@@ -150,22 +156,30 @@ public abstract class Media implements AutoCloseable {
         }
     }
 
-    /** Video, streamed from an ffmpeg process so it never sits fully in memory. No audio. */
+    /** Video, streamed from an ffmpeg process at up to 60 fps. No audio. */
     private static final class Video extends Media {
         private final Process process;
-        private volatile int[] next;
+        private final int w, h;
+        private final Object lock = new Object();
+        private byte[] ready, back;
+        private boolean fresh;
         private volatile boolean closed;
 
         Video(Path file) throws IOException {
-            width = MAX_W;
-            height = MAX_H;
+            w = Settings.maxW();
+            h = Settings.maxH();
+            width = w;
+            height = h;
+            ready = new byte[w * h * 4];
+            back = new byte[w * h * 4];
             String exe = System.getProperty("os.name").startsWith("Windows") ? "ffmpeg.exe" : "ffmpeg";
             Path local = file.resolveSibling(exe);
             String ffmpeg = java.nio.file.Files.exists(local) ? local.toString() : "ffmpeg";
             try {
                 process = new ProcessBuilder(ffmpeg, "-loglevel", "quiet", "-nostdin",
                         "-stream_loop", "-1", "-re", "-i", file.toAbsolutePath().toString(), "-an",
-                        "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps='min(60,source_fps)'",
+                        "-vf", "scale=" + w + ":" + h + ":force_original_aspect_ratio=increase:flags=bicubic,crop="
+                                + w + ":" + h + ",fps=60",
                         "-f", "rawvideo", "-pix_fmt", "rgba", "-")
                         .redirectError(ProcessBuilder.Redirect.DISCARD).start();
             } catch (IOException e) {
@@ -177,26 +191,47 @@ public abstract class Media implements AutoCloseable {
         }
 
         private void read() {
-            byte[] raw = new byte[MAX_W * MAX_H * 4];
             try (DataInputStream in = new DataInputStream(process.getInputStream())) {
+                int n = 0;
                 while (!closed) {
-                    in.readFully(raw);
-                    int[] argb = new int[MAX_W * MAX_H];
-                    for (int i = 0, j = 0; i < argb.length; i++, j += 4) {
-                        argb[i] = 0xFF000000 | (raw[j] & 255) << 16 | (raw[j + 1] & 255) << 8 | (raw[j + 2] & 255);
+                    in.readFully(back);
+                    synchronized (lock) {
+                        byte[] t = ready;
+                        ready = back;
+                        back = t;
+                        fresh = true;
                     }
-                    next = argb;
+                    if (n++ % 30 == 0) accentHint = sample();
                 }
             } catch (IOException e) {
                 if (!closed) error = "Video could not be played";
             }
         }
 
+        private int sample() {
+            int[] px = new int[4000];
+            int stride = Math.max(1, w * h / px.length);
+            byte[] b = ready;
+            for (int i = 0; i < px.length; i++) {
+                int j = Math.min(w * h - 1, i * stride) * 4;
+                px[i] = 0xFF000000 | (b[j] & 255) << 16 | (b[j + 1] & 255) << 8 | (b[j + 2] & 255);
+            }
+            return Palette.accent(px);
+        }
+
         @Override
         public int[] poll() {
-            int[] f = next;
-            next = null;
-            return f;
+            return null;
+        }
+
+        @Override
+        public boolean withRawFrame(java.util.function.Consumer<byte[]> use) {
+            synchronized (lock) {
+                if (!fresh) return false;
+                use.accept(ready);
+                fresh = false;
+                return true;
+            }
         }
 
         @Override
