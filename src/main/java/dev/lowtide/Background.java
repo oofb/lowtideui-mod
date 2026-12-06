@@ -256,4 +256,31 @@ public final class Background {
                     x + offsetX + in - picX, y + i - picY, w - 2 * in, 1, picW, picH);
         }
     }
+
+    private static int argb(float alpha, int rgb) {
+        return (int) (Math.max(0f, Math.min(1f, alpha)) * 255) << 24 | rgb;
+    }
+
+    /** Frosted, rounded glass: soft body, bright rim and top highlight. shine below 0 means none. */
+    public static void glass(GuiGraphicsExtractor g, int x, int y, int w, int h, int r,
+                             float alpha, int tint, float rim, float shine) {
+        for (int i = 0; i < h; i++) {
+            int in = cornerInset(i, h, r);
+            float t = h <= 1 ? 0f : (float) i / (h - 1);
+            g.fill(x + in, y + i, x + w - in, y + i + 1, argb(alpha * (1.35f - 0.7f * t), tint));
+        }
+        if (rim <= 0f) return;
+        for (int i = 0; i < h; i++) {
+            int in = cornerInset(i, h, r);
+            float a = rim * (i < h / 2 ? 1f : 0.55f);
+            if (i == 0 || i == h - 1) {
+                g.fill(x + in, y + i, x + w - in, y + i + 1, argb(a, 0xFFFFFF));
+            } else {
+                int near = cornerInset(i < h / 2 ? i - 1 : i + 1, h, r);
+                int cap = Math.max(1, near - in + 1);
+                g.fill(x + in, y + i, x + in + cap, y + i + 1, argb(a, 0xFFFFFF));
+                g.fill(x + w - in - cap, y + i, x + w - in, y + i + 1, argb(a, 0xFFFFFF));
+            }
+        }
+    }
 }

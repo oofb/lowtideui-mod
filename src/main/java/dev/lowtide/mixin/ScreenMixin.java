@@ -29,8 +29,8 @@ public abstract class ScreenMixin {
         // Frosted liquid-glass panel over the middle of the screen.
         int px = 8, py = 34, pw = width - 16, ph = Math.max(40, height - 34 - 66);
         Background.drawBlur(g, px, py, pw, ph, 10, 0);
-        LowtideScreen.glass(g, px, py, pw, ph, 10, 0.12f, 0xEAF2FF, 0.0f, -1f);
-        LowtideScreen.glass(g, px, py, pw, ph, 10, 0.20f, 0x0A1018, 0.30f, -1f);
+        Background.glass(g, px, py, pw, ph, 10, 0.12f, 0xEAF2FF, 0.0f, -1f);
+        Background.glass(g, px, py, pw, ph, 10, 0.20f, 0x0A1018, 0.30f, -1f);
         ci.cancel();
     }
 }
