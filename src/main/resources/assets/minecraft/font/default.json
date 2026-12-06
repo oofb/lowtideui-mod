@@ -1,5 +1,0 @@
-{
-  "providers": [
-    { "type": "ttf", "file": "minecraft:inter.ttf", "shift": [0, 0], "size": 10.0, "oversample": 8.0 }
-  ]
-}
