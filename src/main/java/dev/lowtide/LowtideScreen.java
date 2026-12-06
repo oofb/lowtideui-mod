@@ -152,16 +152,15 @@ public final class LowtideScreen extends Screen {
         return 1f - (1f - t) * (1f - t) * (1f - t);
     }
 
-    /** Soft halo around a rectangle: faint layers that only cover the area outside it. */
-    private static void glow(GuiGraphicsExtractor g, int x, int y, int w, int h, int rgb, float strength) {
+    /** Soft glow around text: faint copies of it in the menu color, pushed out in a ring. */
+    private void textGlow(GuiGraphicsExtractor g, String text, float x, float y, float scale, float strength) {
         if (!Settings.glow || strength <= 0.01f) return;
-        int c = argb(strength * 0.07f, rgb);
-        for (int k = 8; k >= 1; k--) {
-            int e = k * 2;
-            g.fill(x - e, y - e, x + w + e, y, c);
-            g.fill(x - e, y + h, x + w + e, y + h + e, c);
-            g.fill(x - e, y, x, y + h, c);
-            g.fill(x + w, y, x + w + e, y + h, c);
+        float[] radius = {1f, 2f};
+        for (float r : radius) {
+            float a = strength * (r == 1f ? 0.30f : 0.14f);
+            for (int[] o : new int[][] {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}}) {
+                bigText(g, text, x + o[0] * r * scale * 0.75f, y + o[1] * r * scale * 0.75f, scale, argb(a, accent));
+            }
         }
     }
 
@@ -235,13 +234,10 @@ public final class LowtideScreen extends Screen {
         if (head > 0.05f) {
             g.pose().pushMatrix();
             g.pose().translate((head - 1f) * 30f * dir(), 0f);
-            glow(g, 14, top, 24, 24, accent, 0.9f * head);
             g.fill(15, top, 37, top + 24, argb(head, WHITE));
             g.fill(14, top + 1, 38, top + 23, argb(head, WHITE));
             icon(g, WAVE, 16, top + 2, 2, argb(head, Palette.mix(0x05080C, accent, 0.35f)));
-            if (Settings.glow) for (int[] o : new int[][] {{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
-                bigText(g, "LOW UI", 44 + o[0] * 1.5f, top + 1 + o[1] * 1.5f, 2f, argb(0.28f * head, accent));
-            }
+            textGlow(g, "LOW UI", 44, top + 1, 2f, head);
             bigText(g, "LOW UI", 44, top + 1, 2f, argb(head, WHITE));
             g.text(font, Fonts.of("Java Edition 26.3"), 44, top + 19, argb(head, muted), true);
             g.pose().popMatrix();
@@ -252,7 +248,6 @@ public final class LowtideScreen extends Screen {
             float sail = 0.5f - 0.5f * (float) Math.cos(clock * 0.8f);
             g.pose().pushMatrix();
             g.pose().translate(13f + sail * Math.max(0, line - 2), 0f);
-            glow(g, 0, top + 35, 3, 3, accent, 0.8f * head);
             g.fill(0, top + 35, 3, top + 38, argb(head, accent));
             g.pose().popMatrix();
         }
@@ -266,8 +261,6 @@ public final class LowtideScreen extends Screen {
             g.pose().pushMatrix();
             g.pose().translate((in - 1f) * 40f * dir(), 0f);
             // Resting plate for PLAY, sweeping highlight for whatever is hovered.
-            if (e.big) glow(g, 10, e.y, 148, e.h, accent, (0.55f + 0.45f * breathe) * in);
-            else glow(g, 10, e.y, 148, e.h, accent, 0.9f * h * in);
             if (e.big) g.fill(10, e.y, 158, e.y + e.h, argb((0.14f + 0.12f * breathe) * in, accent));
             int sweep = Math.round(148 * h);
             for (int s = 0; s < sweep; s += 4) {
@@ -283,8 +276,10 @@ public final class LowtideScreen extends Screen {
             int size = e.big ? 2 : 1;
             icon(g, e.icon, 18, e.y + (e.h - 10 * size) / 2, size, color);
             if (e.big) {
+                textGlow(g, e.label, 46, e.y + 7, 2f, (0.6f + 0.4f * breathe) * in);
                 bigText(g, e.label, 46, e.y + 7, 2f, color);
             } else {
+                textGlow(g, e.label, 36, e.y + 5, 1f, h * in);
                 g.text(font, Fonts.of(e.label), 36, e.y + 5, color, true);
             }
             g.pose().popMatrix();
